@@ -639,7 +639,13 @@ async def to_generate_action_options(
     raw_model = options.model or cast(str | None, registry.lookup_value('defaultModel', 'defaultModel'))
     if raw_model is None:
         raise GenkitError(status='INVALID_ARGUMENT', message='No model configured.')
-    model: Any = raw_model.name if isinstance(raw_model, ModelRef) else raw_model
+    model_name: str
+    if isinstance(raw_model, ModelRef):
+        model_name = raw_model.name
+    elif isinstance(raw_model, str):
+        model_name = raw_model
+    else:
+        model_name = str(raw_model)
 
     ri: dict[str, Any] = {}
     cache = PromptCache()
@@ -680,7 +686,7 @@ async def to_generate_action_options(
     merged_docs = await render_docs({}, options, None)
 
     return GenerateActionOptions(
-        model=model,
+        model=model_name,
         messages=resolved_msgs,  # type: ignore[arg-type]
         config=options.config,  # type: ignore
         tools=tools_refs,
