@@ -99,7 +99,7 @@ from genkit._core._middleware import (
     GenerateMiddleware,
     _validate_middleware_key_segment,
 )
-from genkit._core._model import Document
+from genkit._core._model import Document, ModelRef
 from genkit._core._plugin import Plugin
 from genkit._core._reflection import ReflectionServer, ServerSpec, create_reflection_asgi_app
 from genkit._core._reflection_v2 import ReflectionServerV2
@@ -158,7 +158,7 @@ class Genkit:
     def __init__(
         self,
         plugins: list[Plugin] | None = None,
-        model: str | None = None,
+        model: str | ModelRef[Any] | None = None,
         prompt_dir: str | Path | None = None,
         reflection_server_spec: ServerSpec | None = None,
     ) -> None:
@@ -451,7 +451,7 @@ class Genkit:
         name: str | None = None,
         *,
         variant: str | None = None,
-        model: str | None = None,
+        model: str | ModelRef[Any] | None = None,
         config: dict[str, object] | ModelConfig | None = None,
         description: str | None = None,
         system: str | list[Part] | None = None,
@@ -479,7 +479,7 @@ class Genkit:
         name: str | None = None,
         *,
         variant: str | None = None,
-        model: str | None = None,
+        model: str | ModelRef[Any] | None = None,
         config: dict[str, object] | ModelConfig | None = None,
         description: str | None = None,
         system: str | list[Part] | None = None,
@@ -507,7 +507,7 @@ class Genkit:
         name: str | None = None,
         *,
         variant: str | None = None,
-        model: str | None = None,
+        model: str | ModelRef[Any] | None = None,
         config: dict[str, object] | ModelConfig | None = None,
         description: str | None = None,
         system: str | list[Part] | None = None,
@@ -535,7 +535,7 @@ class Genkit:
         name: str | None = None,
         *,
         variant: str | None = None,
-        model: str | None = None,
+        model: str | ModelRef[Any] | None = None,
         config: dict[str, object] | ModelConfig | None = None,
         description: str | None = None,
         system: str | list[Part] | None = None,
@@ -561,7 +561,7 @@ class Genkit:
         name: str | None = None,
         *,
         variant: str | None = None,
-        model: str | None = None,
+        model: str | ModelRef[Any] | None = None,
         config: dict[str, object] | ModelConfig | None = None,
         description: str | None = None,
         system: str | list[Part] | None = None,
@@ -747,10 +747,11 @@ class Genkit:
             name='genkit-reflection-server',
         ).start()
 
-    def _initialize_registry(self, model: str | None, plugins: list[Plugin] | None) -> None:
+    def _initialize_registry(self, model: str | ModelRef[Any] | None, plugins: list[Plugin] | None) -> None:
         """Initialize the registry with default model and plugins."""
         if model:
-            self.registry.register_value('defaultModel', 'defaultModel', model)
+            default_model_name = model.name if isinstance(model, ModelRef) else model
+            self.registry.register_value('defaultModel', 'defaultModel', default_model_name)
         for fmt in built_in_formats:
             self.define_format(fmt)
 
@@ -793,7 +794,7 @@ class Genkit:
             try:
                 async with anyio.create_task_group() as tg:
 
-                    async def _handle_sigterm(tg_: anyio.abc.TaskGroup) -> None:  # type: ignore[name-defined]  # ty: ignore[unresolved-attribute]
+                    async def _handle_sigterm(tg_: Any) -> None:  # noqa: ANN401  # type: ignore[name-defined]
                         with anyio.open_signal_receiver(signal.SIGTERM) as sigs:
                             async for _ in sigs:
                                 tg_.cancel_scope.cancel()
@@ -827,7 +828,7 @@ class Genkit:
     async def generate(
         self,
         *,
-        model: str | None = None,
+        model: str | ModelRef[Any] | None = None,
         prompt: str | list[Part] | None = None,
         system: str | list[Part] | None = None,
         messages: list[Message] | None = None,
@@ -854,7 +855,7 @@ class Genkit:
     async def generate(
         self,
         *,
-        model: str | None = None,
+        model: str | ModelRef[Any] | None = None,
         prompt: str | list[Part] | None = None,
         system: str | list[Part] | None = None,
         messages: list[Message] | None = None,
@@ -879,7 +880,7 @@ class Genkit:
     async def generate(
         self,
         *,
-        model: str | None = None,
+        model: str | ModelRef[Any] | None = None,
         prompt: str | list[Part] | None = None,
         system: str | list[Part] | None = None,
         messages: list[Message] | None = None,
@@ -944,7 +945,7 @@ class Genkit:
     def generate_stream(
         self,
         *,
-        model: str | None = None,
+        model: str | ModelRef[Any] | None = None,
         prompt: str | list[Part] | None = None,
         system: str | list[Part] | None = None,
         messages: list[Message] | None = None,
@@ -972,7 +973,7 @@ class Genkit:
     def generate_stream(
         self,
         *,
-        model: str | None = None,
+        model: str | ModelRef[Any] | None = None,
         prompt: str | list[Part] | None = None,
         system: str | list[Part] | None = None,
         messages: list[Message] | None = None,
@@ -998,7 +999,7 @@ class Genkit:
     def generate_stream(
         self,
         *,
-        model: str | None = None,
+        model: str | ModelRef[Any] | None = None,
         prompt: str | list[Part] | None = None,
         system: str | list[Part] | None = None,
         messages: list[Message] | None = None,
@@ -1096,7 +1097,7 @@ class Genkit:
         response = (
             await embed_action.run(
                 EmbedRequest(
-                    input=documents,  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
+                    input=cast(Any, documents),  # pyright: ignore[reportArgumentType]
                     options=final_options,
                 )
             )
@@ -1127,7 +1128,7 @@ class Genkit:
         if embed_action is None:
             raise ValueError(f'Embedder "{embedder_name}" not found')
 
-        response = (await embed_action.run(EmbedRequest(input=documents, options=options))).response  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        response = (await embed_action.run(EmbedRequest(input=documents, options=options))).response  # type: ignore
         return response.embeddings
 
     async def evaluate(

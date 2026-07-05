@@ -67,14 +67,14 @@ OutputT = TypeVar('OutputT', default=object)
 ConfigT = TypeVar('ConfigT', bound=ModelConfig, default=ModelConfig)
 
 
-class ModelRef(BaseModel):
+class ModelRef(BaseModel, Generic[ConfigT]):
     """Reference to a model with configuration."""
 
     name: str
     config_schema: object | None = None
     info: object | None = None
     version: str | None = None
-    config: dict[str, object] | None = None
+    config: ConfigT | dict[str, Any] | None = None
 
 
 class Message(MessageData):
@@ -103,7 +103,7 @@ class Message(MessageData):
                     metadata=message.metadata,
                 )
         else:
-            super().__init__(**kwargs)  # type: ignore[arg-type]
+            super().__init__(**kwargs)  # type: ignore
 
     def __eq__(self, other: object) -> bool:
         """Compare messages by role, content, and metadata."""
@@ -199,7 +199,7 @@ class Document(DocumentData):
 
     @cached_property
     def media(self) -> list[Media]:
-        """Get all media parts."""
+        """All media parts."""
         return [
             part.root.media for part in self.content if isinstance(part.root, MediaPart) and part.root.media is not None
         ]
