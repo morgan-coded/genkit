@@ -21,7 +21,7 @@ import contextlib
 import copy
 import re
 import secrets
-from collections.abc import Awaitable, Callable, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Generator, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Generic, cast
 
@@ -579,7 +579,7 @@ class _ChunkAccumulator(Generic[OutputT, ChunkT]):
         ctx: GenerateMiddlewareContext,
         *,
         role: Role = Role.MODEL,
-    ) -> Iterator[None]:
+    ) -> Generator[None, None, None]:
         """Wrap raw model tokens for one model call, then restore the prior callback."""
         if ctx.on_chunk is None:
             yield
@@ -634,15 +634,7 @@ async def _generate_action_turn(
         )
     raw_request = revised_request
 
-    request = await action_to_generate_request(raw_request, tools, model)
-
-    logger.debug('generate request', model=model.name, request=_redact_data_uris(request.model_dump()))
-
     chunks = _ChunkAccumulator(message_index, formatter)
-
-    # Inject ``request.docs`` as a context part on the last user message.
-    if request.docs:
-        request = _augment_with_context(request)
 
     async def dispatch_generate(
         params: GenerateHookParams,
@@ -700,13 +692,15 @@ async def _generate_action_turn(
         )
 
     async def run_one_iteration(
-        _params: GenerateHookParams,
+        params: GenerateHookParams,
         _ctx: GenerateMiddlewareContext,
     ) -> ModelResponse:
         """Execute one turn of the generate loop (model call + optional tool resolution)."""
-        # Pick up whatever wrap_generate middleware put on params.request — replacement
-        # or in-place mutation. Without this re-sync, those changes get silently dropped.
-        request = _params.request
+        turn_options = params.options
+        request = await action_to_generate_request(turn_options, tools, model)
+        if request.docs:
+            request = _augment_with_context(request)
+        logger.debug('generate request', model=model.name, request=_redact_data_uris(request.model_dump()))
 
         async def next_fn(params: ModelHookParams, c: GenerateMiddlewareContext) -> ModelResponse:
             return (
@@ -730,7 +724,7 @@ async def _generate_action_turn(
             return formatter.parse_message(msg)
 
         # Extract schema_type for runtime Pydantic validation
-        schema_type = raw_request.output.schema_type if raw_request.output else None
+        schema_type = turn_options.output.schema_type if turn_options.output else None
 
         # Plugin returns ModelResponse directly. Framework sets request and
         # any output format context (message_parser, schema_type) as private attrs.
@@ -754,7 +748,7 @@ async def _generate_action_turn(
             return response
 
         # Stamp output format metadata on message so the Dev UI can render formatted JSON vs plain text.
-        out = raw_request.output
+        out = turn_options.output
         if out and (out.content_type or out.format):
             generate_output: dict[str, str] = {}
             if out.content_type:
@@ -771,12 +765,12 @@ async def _generate_action_turn(
 
         tool_requests = [x for x in generated_msg.content if x.root.tool_request]
 
-        if raw_request.return_tool_requests or len(tool_requests) == 0:
+        if turn_options.return_tool_requests or len(tool_requests) == 0:
             if len(tool_requests) == 0:
                 response.assert_valid_schema()
             return response
 
-        max_iters = raw_request.max_turns if raw_request.max_turns else DEFAULT_MAX_TURNS
+        max_iters = turn_options.max_turns if turn_options.max_turns else DEFAULT_MAX_TURNS
 
         if current_turn + 1 > max_iters:
             raise GenerationResponseError(
@@ -792,7 +786,7 @@ async def _generate_action_turn(
             transfer_preamble,
         ) = await resolve_tool_requests(
             registry,
-            raw_request,
+            turn_options,
             generated_msg,
             mw_pipeline=mw_pipeline,
         )
@@ -817,8 +811,8 @@ async def _generate_action_turn(
                 role=Role.TOOL,
             )
 
-        next_request = copy.copy(raw_request)
-        next_messages = copy.copy(raw_request.messages)
+        next_request = copy.copy(turn_options)
+        next_messages = copy.copy(turn_options.messages)
         next_messages.append(generated_msg)
         if tool_msg:
             next_messages.append(tool_msg)
@@ -836,7 +830,6 @@ async def _generate_action_turn(
 
     generate_params = GenerateHookParams(
         options=raw_request,
-        request=request,
         iteration=current_turn,
         message_index=message_index,
     )
